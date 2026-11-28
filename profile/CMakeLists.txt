@@ -76,9 +76,10 @@ if(EMSCRIPTEN)
         -sMIN_WEBGL_VERSION=2
         -sMAX_WEBGL_VERSION=2
         "--preload-file=${PSPWEB_PRELOAD_DIR}@/game"
-        "--shell-file=${PSPWEB_DIR}/web/shell.html")
+        "--shell-file=${PSPWEB_DIR}/web/shell.html"
+        "--pre-js=${PSPWEB_DIR}/web/psmf.js")
     if(PSPWEB_PROFILING)
         target_link_options(pspweb PRIVATE --profiling-funcs)
     endif()
-    set_property(TARGET pspweb APPEND PROPERTY LINK_DEPENDS "${PSPWEB_DIR}/web/shell.html")
+    set_property(TARGET pspweb APPEND PROPERTY LINK_DEPENDS "${PSPWEB_DIR}/web/shell.html;${PSPWEB_DIR}/web/psmf.js")
 endif()

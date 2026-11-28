@@ -31,6 +31,7 @@ public:
     bool load_manifest(const std::string &manifest_path, std::string url_prefix);
 
     [[nodiscard]] const WebFile *find(const std::string &relative_path) const;
+    [[nodiscard]] const std::string &url_prefix() const noexcept { return url_prefix_; }
     [[nodiscard]] std::vector<const WebFile *> list(const std::string &directory) const;
 
     // Copies the range into dst when every chunk is cached.
