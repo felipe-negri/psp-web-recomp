@@ -25,6 +25,10 @@
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
+#elif defined(__ANDROID__)
+#include <SDL.h>
+#include <chrono>
+#include <thread>
 #else
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -340,6 +344,135 @@ int main() {
     g_session.kernel->set_audio_sink(&web_audio_sink);
     EM_ASM({ if (Module.pspStatus) Module.pspStatus("running"); });
     emscripten_set_main_loop(web_frame, 0, false);
+    return 0;
+}
+
+#elif defined(__ANDROID__)
+
+// Android (Recompendium, casca android): janela e contexto GLES 3 do SDL2, som e controle pelo SDL.
+// Os arquivos do jogo (EBOOT.BIN, disc/, ms0/, flash0/) ficam no diretório de trabalho (rc_android.c).
+namespace {
+SDL_AudioDeviceID g_audio = 0;
+
+// Áudio do jogo direto pra fila do SDL; mais de 250 ms na fila = o jogo está adiantado, descarta.
+void android_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
+    if (g_audio == 0 || SDL_GetQueuedAudioSize(g_audio) > 44100u * 4u / 4u) return;
+    SDL_QueueAudio(g_audio, samples, frames * 4u);
+}
+
+// Botões do PSP (sceCtrl) a partir do primeiro controle do SDL (físico ou o de toque da casca).
+std::uint32_t pad_buttons(SDL_GameController *c, int &lx, int &ly) {
+    lx = ly = 128;
+    if (c == nullptr) return 0u;
+    struct { SDL_GameControllerButton b; std::uint32_t bit; } map[] = {
+        {SDL_CONTROLLER_BUTTON_BACK, 0x0001u}, {SDL_CONTROLLER_BUTTON_START, 0x0008u},
+        {SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0010u}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0020u},
+        {SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0x0040u}, {SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0x0080u},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0100u}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0200u},
+        {SDL_CONTROLLER_BUTTON_Y, 0x1000u}, {SDL_CONTROLLER_BUTTON_B, 0x2000u},
+        {SDL_CONTROLLER_BUTTON_A, 0x4000u}, {SDL_CONTROLLER_BUTTON_X, 0x8000u},
+    };
+    std::uint32_t buttons = 0u;
+    for (const auto &m : map)
+        if (SDL_GameControllerGetButton(c, m.b)) buttons |= m.bit;
+    // gatilhos também valem como L/R
+    if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) buttons |= 0x0100u;
+    if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) buttons |= 0x0200u;
+    lx = std::clamp(128 + SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX) / 256, 0, 255);
+    ly = std::clamp(128 + SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY) / 256, 0, 255);
+    return buttons;
+}
+
+// Desenha o quadro na textura de saída e copia pra janela mantendo 480:272.
+void android_present(SDL_Window *window) {
+    auto &s = g_session;
+    present_gl(s.out_fbo);
+    int w = 0, h = 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    const int ow = out_width(), oh = out_height();
+    int dw = w, dh = w * oh / ow;
+    if (dh > h) { dh = h; dw = h * ow / oh; }
+    // retrato: o jogo fica na parte de cima (embaixo vai o controle de toque)
+    const int dx = (w - dw) / 2, dy = h > w ? h - dh - h / 12 : (h - dh) / 2;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glViewport(0, 0, w, h);
+    glClearColor(0.f, 0.f, 0.f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, s.out_fbo);
+    glBlitFramebuffer(0, 0, ow, oh, dx, dy, dx + dw, dy + dh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    SDL_GL_SwapWindow(window);
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+        std::cerr << "[pspweb] SDL_Init: " << SDL_GetError() << "\n";
+        return 1;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_Window *window = SDL_CreateWindow("PSP", 0, 0, 960, 544,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_RESIZABLE);
+    SDL_GLContext context = window ? SDL_GL_CreateContext(window) : nullptr;
+    if (context == nullptr) {
+        std::cerr << "[pspweb] sem contexto GLES 3: " << SDL_GetError() << "\n";
+        return 1;
+    }
+    SDL_GL_SetSwapInterval(1);
+    try {
+        if (!start_session("EBOOT.BIN", "disc", "ms0", PSPWEB_GUEST_PATH, "", "disc")) return 1;
+        auto &s = g_session;
+        s.use_gl = true;
+        if (!enable_gl_here()) return 1;
+        s.scale.store(s.gl->set_render_scale(2));
+        glGenTextures(1, &s.out_texture);
+        glBindTexture(GL_TEXTURE_2D, s.out_texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, out_width(), out_height(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &s.out_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, s.out_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.out_texture, 0);
+
+        SDL_AudioSpec want{}, have{};
+        want.freq = 44100; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
+        g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (g_audio != 0) { s.kernel->set_audio_sink(&android_audio_sink); SDL_PauseAudioDevice(g_audio, 0); }
+
+        SDL_GameController *controller = nullptr;
+        using clock = std::chrono::steady_clock;
+        auto next = clock::now();
+        bool paused = false;
+        for (;;) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type == SDL_QUIT) return 0;
+                if (e.type == SDL_CONTROLLERDEVICEADDED && controller == nullptr) controller = SDL_GameControllerOpen(e.cdevice.which);
+                if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller != nullptr &&
+                    e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))) {
+                    SDL_GameControllerClose(controller); controller = nullptr;
+                }
+                if (e.type == SDL_APP_WILLENTERBACKGROUND) paused = true;
+                if (e.type == SDL_APP_DIDENTERFOREGROUND) { paused = false; next = clock::now(); }
+            }
+            if (paused) { SDL_Delay(50); continue; }
+            int lx = 128, ly = 128;
+            const std::uint32_t buttons = pad_buttons(controller, lx, ly);
+            s.kernel->set_pad(buttons, static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(ly));
+            if (!step(12.0)) { std::cerr << "[pspweb] " << s.kernel->halt_reason() << "\n"; break; }
+            android_present(window);
+            // 59,94 Hz; atrasado mais de 100 ms, recomeça a contar
+            next += std::chrono::microseconds(16683);
+            const auto now = clock::now();
+            if (now > next + std::chrono::milliseconds(100)) next = now;
+            else if (next > now) std::this_thread::sleep_until(next);
+        }
+    } catch (const std::exception &e) {
+        std::cerr << "[pspweb] fatal: " << e.what() << "\n";
+        return 1;
+    }
     return 0;
 }
 

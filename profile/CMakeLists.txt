@@ -46,7 +46,10 @@ target_compile_definitions(pspweb PRIVATE PSPWEB_GUEST_PATH="${PSPWEB_GUEST_PATH
 target_compile_options(pspweb PRIVATE -Wall -Wextra)
 set_target_properties(pspweb PROPERTIES OUTPUT_NAME "pspweb_${PSPWEB_GAME}")
 
-if(NOT EMSCRIPTEN)
+if(ANDROID)
+    # Android (Recompendium): SDL2 da casca android (subprojeto) e GLES 3 do NDK
+    target_link_libraries(pspweb PRIVATE SDL2::SDL2 GLESv3 EGL)
+elseif(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     target_link_libraries(pspweb PRIVATE EGL GLESv2 Threads::Threads)
 endif()

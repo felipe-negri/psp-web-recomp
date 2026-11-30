@@ -22,3 +22,4 @@ __pycache__/
 
 # Local editor and assistant settings.
 /.claude/
+tools/android-shell/
