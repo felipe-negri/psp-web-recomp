@@ -2,5 +2,5 @@
 build/
 app/build/
 local.properties
-sdl2/
-sdl3/
+/sdl2/
+/sdl3/
