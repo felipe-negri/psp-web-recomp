@@ -21,6 +21,10 @@ enable_language(C)
 # find_package(OpenGL) dos ports desktop vira GLES 3 (cmake/modules/FindOpenGL.cmake)
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
 
+# ferramentas de shader do NDK (glslc) antes das do sistema: o builder não tem Vulkan SDK
+file(GLOB _rc_shader_tools "${CMAKE_ANDROID_NDK}/shader-tools/*")
+list(PREPEND CMAKE_PROGRAM_PATH ${_rc_shader_tools})
+
 # tudo vai parar num .so: código independente de posição de verdade (TLS incluso), não só PIE
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_options(-fPIC)
