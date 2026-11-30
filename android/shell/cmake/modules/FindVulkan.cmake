@@ -1,0 +1,13 @@
+# Android: Vulkan vem do NDK (cabeçalhos no sysroot, libvulkan.so no aparelho) e o glslc das shader-tools.
+if(NOT TARGET Vulkan::Vulkan)
+    add_library(Vulkan::Vulkan INTERFACE IMPORTED)
+    set_target_properties(Vulkan::Vulkan PROPERTIES INTERFACE_LINK_LIBRARIES vulkan)
+endif()
+if(NOT TARGET Vulkan::Headers)
+    add_library(Vulkan::Headers INTERFACE IMPORTED)
+endif()
+set(Vulkan_FOUND TRUE)
+set(Vulkan_LIBRARIES vulkan)
+set(Vulkan_INCLUDE_DIRS "")
+file(GLOB _rc_glslc "${CMAKE_ANDROID_NDK}/shader-tools/*/glslc" "${ANDROID_NDK}/shader-tools/*/glslc")
+list(GET _rc_glslc 0 Vulkan_GLSLC_EXECUTABLE)

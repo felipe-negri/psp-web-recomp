@@ -1,0 +1,53 @@
+plugins {
+    id "com.android.application"
+}
+
+// Casca Android comum dos ports do Recompendium. Cada fork compila o próprio jogo como libmain.so e
+// chama o gradle daqui com -P:
+//   rcAppId, rcTitle            id do pacote e nome do app
+//   rcSdl (2|3), rcSdlJava      versão do SDL do runtime e a pasta java/ do android-project dele
+//   rcJniLibs                   pasta com arm64-v8a/libmain.so (+ libc++_shared.so, libSDL*.so se dinâmico)
+//   rcAssets                    pasta com game/ (copiada pros arquivos privados do app na 1ª execução)
+//   rcLibs                      bibliotecas a carregar, em ordem (ex.: "SDL2,main"; padrão "main")
+//   rcArgs                      argumentos do main(), separados por "|" (opcional)
+//   rcPad                       layout do controle de toque (TouchPad.java), ex.: "nes", "snes", "ps1"
+def p = { String k, String d = null -> providers.gradleProperty(k).orNull ?: d }
+def sdl = p("rcSdl", "2")
+
+android {
+    namespace "dev.recompendium.shell"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId p("rcAppId")
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        resValue "string", "app_name", p("rcTitle", "Recompendium")
+        resValue "string", "rc_libs", p("rcLibs", "main")
+        resValue "string", "rc_args", p("rcArgs", "")
+        resValue "string", "rc_pad", p("rcPad", "snes")
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+            // RC_ANDROID_DEBUG=1 no build-apk.sh: permite ler o rc-runtime.log com adb run-as
+            debuggable p("rcDebug", "false") == "true"
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ["src/main/java", "src/sdl${sdl}/java", p("rcSdlJava")]
+            jniLibs.srcDirs = [p("rcJniLibs")]
+            assets.srcDirs = [p("rcAssets")]
+        }
+    }
+
+    // discos e ROMs já são dados densos; ler sem descompactar é mais rápido
+    androidResources { noCompress += ["bin", "cue", "iso", "chd", "z64", "data"] }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
