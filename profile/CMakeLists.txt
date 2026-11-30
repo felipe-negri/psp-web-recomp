@@ -49,6 +49,12 @@ set_target_properties(pspweb PROPERTIES OUTPUT_NAME "pspweb_${PSPWEB_GAME}")
 if(ANDROID)
     # Android (Recompendium): SDL2 da casca android (subprojeto) e GLES 3 do NDK
     target_link_libraries(pspweb PRIVATE SDL2::SDL2 GLESv3 EGL)
+elseif(PSPWEB_SDL_HOST)
+    # Linux com janela (Recompendium, scripts/port-linux.sh): o mesmo host SDL2 + GLES 3 do Android
+    find_package(SDL2 REQUIRED)
+    find_package(Threads REQUIRED)
+    target_compile_definitions(pspweb PRIVATE PSPWEB_SDL_HOST)
+    target_link_libraries(pspweb PRIVATE SDL2::SDL2 GLESv2 EGL Threads::Threads)
 elseif(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     target_link_libraries(pspweb PRIVATE EGL GLESv2 Threads::Threads)

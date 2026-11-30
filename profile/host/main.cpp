@@ -25,7 +25,7 @@
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || defined(PSPWEB_SDL_HOST)
 #include <SDL.h>
 #include <chrono>
 #include <thread>
@@ -347,7 +347,7 @@ int main() {
     return 0;
 }
 
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || defined(PSPWEB_SDL_HOST)
 
 // Android (Recompendium, casca android): janela e contexto GLES 3 do SDL2, som e controle pelo SDL.
 // Os arquivos do jogo (EBOOT.BIN, disc/, ms0/, flash0/) ficam no diretório de trabalho (rc_android.c).
@@ -363,7 +363,20 @@ void android_audio_sink(const std::int16_t *samples, std::uint32_t frames) {
 // Botões do PSP (sceCtrl) a partir do primeiro controle do SDL (físico ou o de toque da casca).
 std::uint32_t pad_buttons(SDL_GameController *c, int &lx, int &ly) {
     lx = ly = 128;
-    if (c == nullptr) return 0u;
+    // teclado (Linux): setas, Z=×, X=○, A=□, S=△, Q/W=L/R, Enter=Start, Backspace=Select
+    std::uint32_t keys = 0u;
+    const Uint8 *k = SDL_GetKeyboardState(nullptr);
+    struct { SDL_Scancode sc; std::uint32_t bit; } kmap[] = {
+        {SDL_SCANCODE_BACKSPACE, 0x0001u}, {SDL_SCANCODE_RETURN, 0x0008u},
+        {SDL_SCANCODE_UP, 0x0010u}, {SDL_SCANCODE_RIGHT, 0x0020u},
+        {SDL_SCANCODE_DOWN, 0x0040u}, {SDL_SCANCODE_LEFT, 0x0080u},
+        {SDL_SCANCODE_Q, 0x0100u}, {SDL_SCANCODE_W, 0x0200u},
+        {SDL_SCANCODE_S, 0x1000u}, {SDL_SCANCODE_X, 0x2000u},
+        {SDL_SCANCODE_Z, 0x4000u}, {SDL_SCANCODE_A, 0x8000u},
+    };
+    for (const auto &m : kmap)
+        if (k != nullptr && k[m.sc]) keys |= m.bit;
+    if (c == nullptr) return keys;
     struct { SDL_GameControllerButton b; std::uint32_t bit; } map[] = {
         {SDL_CONTROLLER_BUTTON_BACK, 0x0001u}, {SDL_CONTROLLER_BUTTON_START, 0x0008u},
         {SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0010u}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0020u},
@@ -372,7 +385,7 @@ std::uint32_t pad_buttons(SDL_GameController *c, int &lx, int &ly) {
         {SDL_CONTROLLER_BUTTON_Y, 0x1000u}, {SDL_CONTROLLER_BUTTON_B, 0x2000u},
         {SDL_CONTROLLER_BUTTON_A, 0x4000u}, {SDL_CONTROLLER_BUTTON_X, 0x8000u},
     };
-    std::uint32_t buttons = 0u;
+    std::uint32_t buttons = keys;
     for (const auto &m : map)
         if (SDL_GameControllerGetButton(c, m.b)) buttons |= m.bit;
     // gatilhos também valem como L/R
@@ -415,8 +428,13 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#if defined(__ANDROID__)
     SDL_Window *window = SDL_CreateWindow("PSP", 0, 0, 960, 544,
         SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_RESIZABLE);
+#else
+    SDL_Window *window = SDL_CreateWindow("PSP", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 544,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+#endif
     SDL_GLContext context = window ? SDL_GL_CreateContext(window) : nullptr;
     if (context == nullptr) {
         std::cerr << "[pspweb] sem contexto GLES 3: " << SDL_GetError() << "\n";
