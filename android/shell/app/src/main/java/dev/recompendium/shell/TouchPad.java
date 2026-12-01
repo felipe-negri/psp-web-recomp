@@ -239,7 +239,17 @@ final class TouchPad extends View {
     private static final int[] DIR = { KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT };
     private final boolean[] dirOn = new boolean[4];
 
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // o gamepad de toque já existe antes do primeiro toque (senão o runtime ainda não abriu o controle
+        // quando o primeiro botão chega, e esse aperto se perde)
+        postDelayed(RecompPad::ensure, 1500);
+    }
+
     private void update() {
+        // criado agora: espera o runtime abrir o controle antes de mandar os botões
+        if (RecompPad.ensure()) { postDelayed(this::update, 300); return; }
         boolean[] dir = new boolean[4];
         for (Control c : controls) { c.ax = 0; c.ay = 0; }
         List<Control> pressed = new ArrayList<>();

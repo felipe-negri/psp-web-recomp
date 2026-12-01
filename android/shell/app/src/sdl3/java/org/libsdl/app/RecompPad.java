@@ -18,8 +18,9 @@ public final class RecompPad {
         return null;
     }
 
-    public static void ensure() {
-        if (added) return;
+    /** Cria o gamepad no SDL; true só na chamada que criou (o runtime ainda não abriu o controle). */
+    public static boolean ensure() {
+        if (added) return false;
         added = true;
         try {
             Method add = find("nativeAddJoystick");
@@ -34,6 +35,7 @@ public final class RecompPad {
         } catch (Exception e) {
             android.util.Log.e("recompendium", "controle de toque indisponível", e);
         }
+        return true;
     }
 
     public static void button(int keycode, boolean pressed) {
